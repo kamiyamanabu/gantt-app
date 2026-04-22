@@ -1,0 +1,591 @@
+openapi: 3.0.3
+info:
+  title: Gantt Planning Management API
+  version: 1.0.0
+  description: |
+    ガントチャート計画管理システム API。
+    - 依存関係はFSのみ
+    - 工数は日単位
+    - ベースラインは初回確定のみ
+servers:
+  - url: https://gantt.example.local/api
+    description: VPN内本番
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Tasks
+  - name: Dependencies
+  - name: Baseline
+  - name: Logs
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: ログイン
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /projects/{projectId}/tasks:
+    get:
+      tags: [Tasks]
+      summary: タスク一覧取得
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListResponse'
+
+  /tasks/{taskId}/dates:
+    put:
+      tags: [Tasks]
+      summary: 開始日/終了日更新（FS自動調整含む）
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTaskDatesRequest'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateTaskDatesResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Conflict (version or circular dependency)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /tasks/{taskId}/assignee:
+    put:
+      tags: [Tasks]
+      summary: 担当者変更（管理者のみ）
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAssigneeRequest'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateAssigneeResponse'
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /projects/{projectId}/dependencies:
+    post:
+      tags: [Dependencies]
+      summary: 依存関係(FS)追加（管理者のみ）
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDependencyRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dependency'
+        '409':
+          description: Circular dependency detected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /dependencies/{dependencyId}:
+    delete:
+      tags: [Dependencies]
+      summary: 依存関係削除（管理者のみ）
+      parameters:
+        - $ref: '#/components/parameters/DependencyId'
+      responses:
+        '204':
+          description: No Content
+
+  /projects/{projectId}/baseline/fix:
+    post:
+      tags: [Baseline]
+      summary: ベースライン初回確定（管理者のみ）
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Baseline fixed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaselineFixResponse'
+        '409':
+          description: Baseline already fixed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /projects/{projectId}/baseline/diff:
+    get:
+      tags: [Baseline]
+      summary: ベースライン差分取得
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaselineDiffResponse'
+
+  /projects/{projectId}/change-logs:
+    get:
+      tags: [Logs]
+      summary: 変更履歴取得（管理者のみ）
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - in: query
+          name: from
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: to
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: changeType
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeLogListResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ProjectId:
+      in: path
+      name: projectId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    TaskId:
+      in: path
+      name: taskId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    DependencyId:
+      in: path
+      name: dependencyId
+      required: true
+      schema:
+        type: integer
+        format: int64
+
+  schemas:
+    LoginRequest:
+      type: object
+      required: [userId, password]
+      properties:
+        userId:
+          type: string
+        password:
+          type: string
+          format: password
+
+    User:
+      type: object
+      required: [id, name, role]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        role:
+          type: string
+          enum: [admin, worker]
+
+    LoginResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+
+    Task:
+      type: object
+      required: [id, name, assigneeUserId, startDate, endDate, effortDays]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        assigneeUserId:
+          type: integer
+          format: int64
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        effortDays:
+          type: integer
+          minimum: 0
+        version:
+          type: integer
+          format: int64
+        baseline:
+          $ref: '#/components/schemas/TaskBaselineView'
+        diff:
+          $ref: '#/components/schemas/TaskDiff'
+
+    TaskBaselineView:
+      type: object
+      properties:
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        assigneeUserId:
+          type: integer
+          format: int64
+        effortDays:
+          type: integer
+
+    TaskDiff:
+      type: object
+      properties:
+        delayDays:
+          type: integer
+        assigneeChanged:
+          type: boolean
+        effortDiffDays:
+          type: integer
+
+    Dependency:
+      type: object
+      required: [id, predecessorTaskId, successorTaskId, type]
+      properties:
+        id:
+          type: integer
+          format: int64
+        predecessorTaskId:
+          type: integer
+          format: int64
+        successorTaskId:
+          type: integer
+          format: int64
+        type:
+          type: string
+          enum: [FS]
+
+    TaskListResponse:
+      type: object
+      required: [project, tasks, dependencies]
+      properties:
+        project:
+          type: object
+          properties:
+            id:
+              type: integer
+              format: int64
+            name:
+              type: string
+            baselineFixedAt:
+              type: string
+              format: date
+              nullable: true
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        dependencies:
+          type: array
+          items:
+            $ref: '#/components/schemas/Dependency'
+
+    UpdateTaskDatesRequest:
+      type: object
+      required: [startDate, endDate, version]
+      properties:
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        version:
+          type: integer
+          format: int64
+
+    AutoShiftedTask:
+      type: object
+      required: [id, startDate, endDate]
+      properties:
+        id:
+          type: integer
+          format: int64
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+
+    UpdateTaskDatesResponse:
+      type: object
+      required: [updatedTask, autoShiftedTasks]
+      properties:
+        updatedTask:
+          type: object
+          properties:
+            id:
+              type: integer
+              format: int64
+            startDate:
+              type: string
+              format: date
+            endDate:
+              type: string
+              format: date
+            version:
+              type: integer
+              format: int64
+        autoShiftedTasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/AutoShiftedTask'
+
+    UpdateAssigneeRequest:
+      type: object
+      required: [assigneeUserId, version]
+      properties:
+        assigneeUserId:
+          type: integer
+          format: int64
+        version:
+          type: integer
+          format: int64
+
+    UpdateAssigneeResponse:
+      type: object
+      required: [taskId, assigneeUserId, version]
+      properties:
+        taskId:
+          type: integer
+          format: int64
+        assigneeUserId:
+          type: integer
+          format: int64
+        version:
+          type: integer
+          format: int64
+
+    CreateDependencyRequest:
+      type: object
+      required: [predecessorTaskId, successorTaskId, type]
+      properties:
+        predecessorTaskId:
+          type: integer
+          format: int64
+        successorTaskId:
+          type: integer
+          format: int64
+        type:
+          type: string
+          enum: [FS]
+
+    BaselineFixResponse:
+      type: object
+      required: [projectId, baselineFixedAt, taskCount]
+      properties:
+        projectId:
+          type: integer
+          format: int64
+        baselineFixedAt:
+          type: string
+          format: date-time
+        taskCount:
+          type: integer
+
+    BaselineDiffSummary:
+      type: object
+      required: [delayedTaskCount, changedAssigneeTaskCount, effortDiffTotalDays]
+      properties:
+        delayedTaskCount:
+          type: integer
+        changedAssigneeTaskCount:
+          type: integer
+        effortDiffTotalDays:
+          type: integer
+
+    BaselineDiffItem:
+      type: object
+      required: [taskId, delayDays, assigneeChanged, effortDiffDays]
+      properties:
+        taskId:
+          type: integer
+          format: int64
+        delayDays:
+          type: integer
+        assigneeChanged:
+          type: boolean
+        effortDiffDays:
+          type: integer
+
+    BaselineDiffResponse:
+      type: object
+      required: [projectId, summary, items]
+      properties:
+        projectId:
+          type: integer
+          format: int64
+        summary:
+          $ref: '#/components/schemas/BaselineDiffSummary'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BaselineDiffItem'
+
+    ChangeLogItem:
+      type: object
+      required: [id, changedAt, changedByUserId, taskId, changeType, isAutoShift]
+      properties:
+        id:
+          type: integer
+          format: int64
+        changedAt:
+          type: string
+          format: date-time
+        changedByUserId:
+          type: integer
+          format: int64
+        taskId:
+          type: integer
+          format: int64
+        changeType:
+          type: string
+        isAutoShift:
+          type: boolean
+        before:
+          type: object
+          additionalProperties: true
+        after:
+          type: object
+          additionalProperties: true
+
+    ChangeLogListResponse:
+      type: object
+      required: [page, pageSize, total, items]
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChangeLogItem'
+
+    ErrorResponse:
+      type: object
+      required: [errorCode, message, details]
+      properties:
+        errorCode:
+          type: string
+          example: E40301
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
